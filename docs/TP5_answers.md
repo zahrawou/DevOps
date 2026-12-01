@@ -258,5 +258,5 @@ The application is `Synced Healthy`, the deployment is `3/3`, and the branch `de
 
 ## What to hand in
 
-- The branch `deploy` with `cluster/argocd-app.yaml`, the `deploy:` commits and the revert. A pull request brings them to `main`.
+- The branch `deploy` with `cluster/argocd-app.yaml`, the `deploy:` commits and the revert. They were merged into `main` with pull request #18.
 - This file, `docs/TP5_answers.md`.
