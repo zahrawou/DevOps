@@ -5,6 +5,12 @@ Image I used (latest `main` at the time, lower case): `ghcr.io/zahrawou/devops:9
 Digest of that image: `sha256:c732a837a4d2279d596114c6a9b28ddb8ddb49b8c70e5d2cb692f91cd0fd97b9`
 Tools: syft 1.57.2, grype 0.122.1 (database built 2026-12-06), gh 2.106.1.
 
+![jq, syft and grype installed](screenshots/tp6-01-tools-installed.png)
+
+![gh logged in](screenshots/tp6-02-gh-login.png)
+
+![grype database updated](screenshots/tp6-03-grype-database.png)
+
 ## Part A: what is in the image
 
 ```
@@ -17,6 +23,12 @@ $ syft scan "$IMG" -o json | jq -r '.artifacts[].type' | sort | uniq -c
 $ grep -cvE '^\s*(#|$)' requirements.txt
 7
 ```
+
+![syft scan of the image and the SBOM file](screenshots/tp6-04-syft-scan.png)
+
+![the three numbers: 134 entries, 16 binary / 92 deb / 25 python, 7 declared](screenshots/tp6-05-sbom-counts.png)
+
+![SPDX entries by kind: 1 root entry, 16 binary, 92 deb, 25 python](screenshots/tp6-06-sbom-entries-by-kind.png)
 
 ### Exercise 1
 (a) 134 entries in the SBOM (133 packages plus one root entry, `ghcr.io/zahrawou/devops`, which describes the image itself); by type 92 `deb`, 25 `python` and 16 `binary`; 7 packages declared in `requirements.txt`.
@@ -38,6 +50,10 @@ exit=2
 
 Counting the 119 rows of the table (`--only-fixed`): 44 High, 0 Critical, 58 Medium, 9 Low, 4 Negligible and 4 Unknown. The 44 High rows are 13 distinct CVEs, in `openssl` (18 rows), `libssl3t64` (9), `openssl-provider-legacy` (9), `gcc-14` (4) and `util-linux` (4).
 
+![grype scan with --fail-on high](screenshots/tp6-07-grype-scan.png)
+
+![exit=2 and the count of High rows, distinct CVEs and packages](screenshots/tp6-08-grype-exit-and-counts.png)
+
 ### Exercise 2
 (a) Grype: 0 Critical and 44 High rows (13 distinct CVEs), in openssl, libssl3t64, openssl-provider-legacy, gcc-14 and util-linux. Trivy in lab sheet 3: 0 Critical and 2 High, both in `zlib1g`. The two lists do not share a single package. The images are also different builds: the lab 3 image was built in November, and this one is the latest image from `main`, scanned on 6 December with a newer database.
 
@@ -47,7 +63,12 @@ Counting the 119 rows of the table (`--only-fixed`): 44 High, 0 Critical, 58 Med
 
 ## Part C: prove where the image comes from
 
-I added `id-token: write` and `attestations: write` to the permissions of the `image` job and a step `actions/attest@v4` after the build-push step (commit `fee4885`, merged by pull request). After the run on `main` was green:
+I added `id-token: write` and `attestations: write` to the permissions of the `image` job and a step `actions/attest@v4` after the build-push step (commit `fee4885`, merged by pull request). 
+![the attest step added to ci.yml (git diff and YAML check)](screenshots/tp6-09-attest-step-diff.png)
+
+![commit and push of the attestation change](screenshots/tp6-10-attest-commit-push.png)
+
+After the run on `main` was green, I verified the image:
 
 ```
 $ gh attestation verify "oci://$IMG" -R zahrawou/DevOps; echo "exit=$?"
@@ -83,6 +104,10 @@ exit=1
 
 The certificate of the attestation (from `--format json`) also shows `githubWorkflowTrigger: push`, `githubWorkflowSHA` and `sourceRepositoryDigest` equal to `9a2eab13d2af97f4e2288e0282daa90f028250fa`, `runnerEnvironment: github-hosted`, and the run `https://github.com/zahrawou/DevOps/actions/runs/47691311716`.
 
+![gh attestation verify: success for my image, 404 for nginx](screenshots/tp6-11-attestation-verify.png)
+
+![certificate of the attestation (repository, workflow, commit)](screenshots/tp6-12-attestation-certificate.png)
+
 ### Exercise 3
 (a) The attestation (type SLSA provenance v1) proves that this exact image digest was built from the repository `zahrawou/DevOps` (owner `zahrawou`, public), by the workflow `.github/workflows/ci.yml` (named `ci`) on `refs/heads/main`, triggered by a push, from the commit `9a2eab13d2af97f4e2288e0282daa90f028250fa`, on a GitHub-hosted runner, and that the signing certificate was issued for the OIDC issuer `https://token.actions.githubusercontent.com`.
 
@@ -110,6 +135,12 @@ $ curl -s localhost:8080/version
 {"version":"1.0.0","commit":"9a2eab13d2af97f4e2288e0282daa90f028250fa","built":"unknown","environment":"local","scoring_mode":"decay"}
 ```
 
+![digest pin in k8s/deployment.yaml (git diff)](screenshots/tp6-13-digest-pin-diff.png)
+
+![commit, push and the rollout starting](screenshots/tp6-14-digest-commit-push.png)
+
+![rollout finished, Application Synced Healthy, new pods, /version shows the commit](screenshots/tp6-15-rollout-and-version.png)
+
 ### Exercise 4
 (a) A tag such as `:<sha>` is a label that anyone who can push to the registry package could move to a different image later, so the same name could point to different content on two different days. A digest is the hash of the image content itself: whoever changes the content changes the digest, so a name with a digest can only refer to exactly those bytes, and the registry owner cannot swap it silently. Here it is also the exact digest that `gh attestation verify` checked, so what Argo CD deploys is the attested image and nothing else.
 
@@ -132,6 +163,8 @@ $ gh run list --workflow=ci.yml --branch=main --limit 50 --json conclusion --jq 
 ```
 
 My own branch `origin/deploy-yamina` (same commands) has six `deploy:` commits plus one revert: add Argo CD application (2026-11-29 10:20:24), follow my own branch (11:03:02), inject 20% errors (22:00:46), Revert (22:09:55), canary (2026-12-01 13:50:14), reject the canary (13:54:39) and pin the attested image by digest (2026-12-06 21:04:29). (The `2026-10-16` revert comes from lab sheet 1 and is not a deployment.)
+
+![the DORA commands and their output](screenshots/tp6-16-dora-commands.png)
 
 ### Exercise 5
 (a) The four numbers for the team branch `origin/deploy`:
